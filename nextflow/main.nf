@@ -3,7 +3,7 @@ nextflow.enable.dsl = 2
 process SPACEMARKERS {
   tag "$meta.id"
   label 'process_medium'
-  container 'ghcr.io/deshpandelab/spacemarkers@sha256:e13854a27622a04293fd8c26e8829a0407ab08a91d06259ece02eb440eab9ae2'
+  container 'ghcr.io/deshpandelab/spacemarkers:latest'
 
   input:
     tuple val(meta), path(spatial), path(features)
