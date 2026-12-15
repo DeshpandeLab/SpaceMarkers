@@ -1,3 +1,20 @@
+# SpaceMarkers (development version)
+
+## Bug fixes
+* `calculate_lr_scores()`: one LR pair with a blank or `NA` gene symbol no
+longer turns every LR score `NA` when `weighted = TRUE`. Such pairs are now left
+out of the weighting and score `NA` themselves, with a warning.
+* `calculate_lr_scores()`: negative ligand scores no longer give `NaN` with
+`method = "geometric_mean"`. They now give an LR score of 0 by default.
+`ligand_test`, previously ignored, selects this (`"greater"`) or a signed
+geometric mean that is negative for these ligands (`"two.sided"`).
+* `calculate_gene_set_score()`: negative gene scores no longer give `NaN` with
+`method = "geometric_mean"` (the default). A gene set now scores negative if any
+of its genes is negative, so one depleted subunit marks down a whole complex.
+* The Nextflow pipeline now combines the genes of a ligand complex with this
+geometric mean instead of the arithmetic mean. Scores of multi-gene ligands
+change; single-gene ligands do not.
+
 # SpaceMarkers 2.3.4
 
 * Documentation-only release. The 2.3.3 NEWS entries below were written after

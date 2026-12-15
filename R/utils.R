@@ -229,6 +229,13 @@ plot_im_scores <- function(df, interaction, cutOff = 0, nGenes = 20,
     return(p1)
 }
 
+# Weighted geometric mean of abs(x), made negative if any x is negative.
+# NA if any x is NA.
+.signed_geometric_mean <- function(x, w) {
+    magnitude <- exp(weighted.mean(log(abs(x)), w))
+    if (any(x < 0, na.rm = TRUE)) -magnitude else magnitude
+}
+
 #' @title calculate_gene_set_score
 #' @description Calculate the mean interaction score for a set of genes
 #' @param IMscores A matrix of interaction scores
@@ -237,6 +244,11 @@ plot_im_scores <- function(df, interaction, cutOff = 0, nGenes = 20,
 #' @param method Character; specifies the aggregation method for gene set scores. Options are "geometric_mean" or "arithmetic_mean"
 #' @details This function computes mean interaction scores for given gene sets across cell interactions.
 #' It supports both geometric and arithmetic means, and can weight gene contributions based on their presence in multiple gene sets.
+#'
+#' With \code{"geometric_mean"}, a gene set scores negative if any of its genes has
+#' a negative score, because a ligand complex needs all of its subunits. The size of
+#' the score is the geometric mean of the absolute gene scores. It is not a reliable
+#' way to rank negative sets, since stronger positive genes also make it larger.
 #' @return A matrix of mean interaction scores for genes in each gene set, with
 #' attributes for log p-value sums and number of genes for later fisher combination
 #' @examples
@@ -296,7 +308,7 @@ setMethod("calculate_gene_set_score", "ANY",
 
             # Calculate weighted effect size
             weighted_effect <- switch(method,
-                "geometric_mean" = exp(weighted.mean(log(subset_data$effect_size),gene_weights)),
+                "geometric_mean" = .signed_geometric_mean(subset_data$effect_size, gene_weights),
                 "arithmetic_mean" = weighted.mean(subset_data$effect_size, gene_weights),
                 stop("Unknown method for gene set score calculation")
                 )
@@ -703,12 +715,18 @@ plot_spatial <- function(sme, feature_col = NULL,
 
 
 
+# TRUE where a gene symbol is NA, empty or only whitespace
+.is_blank <- function(x) is.na(x) | !nzchar(trimws(x))
+
 #' @title calculate_lr_scores
 #' @description Calculate L-R pair scores using Fisher's method
 #' @param ligand_scores Output from getGeneSetScore for ligands
 #' @param receptor_scores Output from getGeneSetScore for receptors
 #' @param lr_pairs Data frame with columns 'ligand' and 'receptor'
-#' @param ligand_test Character; specifies the type of test for ligand overexpression. Options are "greater" or "two.sided"
+#' @param ligand_test Character; how the geometric mean treats negative ligand
+#' scores, i.e. ligands that are lower near the target. "greater" (default) sets
+#' the L-R score to 0; "two.sided" gives the L-R score a negative sign. Ignored by
+#' "arithmetic_mean".
 #' @param method Character; specifies the aggregation method for L-R scores. Options are "
 #' geometric_mean" or "arithmetic_mean"
 #' @param weighted Logical; if TRUE, L-R scores are weighted by their occurrence in
@@ -716,7 +734,13 @@ plot_spatial <- function(sme, feature_col = NULL,
 #' @details This function computes L-R pair scores by combining ligand and receptor
 #' overexpression scores using either geometric or arithmetic mean. It can also
 #' weight L-R pairs based on their presence in multiple pairs to reduce bias from
-#' promiscuous ligands or receptors.
+#' promiscuous ligands or receptors. When \code{weighted = TRUE}, pairs with a
+#' blank or \code{NA} \code{ligand.symbol} or \code{receptor.symbol} are left out
+#' of the weighting and score \code{NA}, with a warning.
+#'
+#' An L-R score of 0 means no evidence that the ligand is raised near the target
+#' cell type, not that the cell types do not interact. \code{NA} means the score
+#' could not be calculated.
 #' @return Data frame with L-R scores and p-values
 #' @examples
 #' set.seed(1)
@@ -756,12 +780,21 @@ setMethod("calculate_lr_scores", "ANY",
         names(mapped_receptor_cols) <- ligand_cols
         lr_scores <- matrix(0, nrow=nrow(lr_pairs), ncol=length(ligand_cols))
         if (weighted) {
-            ligand_counts <- table(lr_pairs$ligand.symbol)
-            receptor_counts <- table(lr_pairs$receptor.symbol)
-            ligand_weights <- 1 / ligand_counts[lr_pairs$ligand.symbol]
-            receptor_weights <- 1 / receptor_counts[lr_pairs$receptor.symbol]
-            ligand_weights <- matrix(ligand_weights * length(ligand_weights) / sum(ligand_weights), nrow=nrow(lr_pairs), ncol=1)
-            receptor_weights <- matrix(receptor_weights * length(receptor_weights) / sum(receptor_weights), nrow=nrow(lr_pairs), ncol=1)
+            # Pairs missing a symbol get NA weights (and so NA scores). Keep them
+            # out of the counts and sums, or they turn every other weight NA.
+            complete <- !(.is_blank(lr_pairs$ligand.symbol) | .is_blank(lr_pairs$receptor.symbol))
+            if (!all(complete)) {
+                warning(sum(!complete), " of ", length(complete), " LR pairs have a missing ",
+                        "ligand.symbol or receptor.symbol; their LR scores will be NA.")
+            }
+            pair_weights <- function(symbols) {
+                symbols <- as.character(symbols)
+                w <- rep(NA_real_, length(symbols))
+                w[complete] <- 1 / as.numeric(table(symbols[complete])[symbols[complete]])
+                matrix(w * sum(complete) / sum(w[complete]), ncol=1)
+            }
+            ligand_weights <- pair_weights(lr_pairs$ligand.symbol)
+            receptor_weights <- pair_weights(lr_pairs$receptor.symbol)
             rownames(ligand_weights) <- rownames(receptor_weights) <- rownames(lr_pairs)
             weights <- cbind(ligand_weights, receptor_weights)
             colnames(weights) <- c("ligand_weights", "receptor_weights")
@@ -784,8 +817,19 @@ setMethod("calculate_lr_scores", "ANY",
             scores <- cbind(ligand_scores[,lc], receptor_scores[,rc])
             colnames(scores) <- c("ligand_score", "receptor_score")
             rownames(scores) <- rownames(lr_pairs)
+            # log() needs non-negative scores, so the geometric mean is taken on
+            # the ligand magnitude and the sign is handled separately.
+            ligand_sign <- 1
+            if (method == "geometric_mean") {
+                if (ligand_test == "greater") {
+                    scores[,"ligand_score"] <- pmax(scores[,"ligand_score"], 0)
+                } else {
+                    ligand_sign <- sign(scores[,"ligand_score"])
+                    scores[,"ligand_score"] <- abs(scores[,"ligand_score"])
+                }
+            }
             lr_scores[,i] <- switch(method,
-                "geometric_mean" = exp(sapply(rownames(scores), function(r) {weighted.mean(log(scores[r, ]), w=weights[r,])})),
+                "geometric_mean" = ligand_sign * exp(sapply(rownames(scores), function(r) {weighted.mean(log(scores[r, ]), w=weights[r,])})),
                 "arithmetic_mean" = sapply(rownames(scores), function(r) {weighted.mean(scores[r, ], w=weights[r,])}),
                 stop("Unknown method for L-R score calculation")
             )
