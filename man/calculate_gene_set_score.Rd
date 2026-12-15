@@ -47,6 +47,11 @@ Calculate the mean interaction score for a set of genes
 \details{
 This function computes mean interaction scores for given gene sets across cell interactions.
 It supports both geometric and arithmetic means, and can weight gene contributions based on their presence in multiple gene sets.
+
+With \code{"geometric_mean"}, a gene set scores negative if any of its genes has
+a negative score, because a ligand complex needs all of its subunits. The size of
+the score is the geometric mean of the absolute gene scores. It is not a reliable
+way to rank negative sets, since stronger positive genes also make it larger.
 }
 \examples{
 set.seed(1)

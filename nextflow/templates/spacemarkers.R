@@ -136,7 +136,7 @@ if (directed) {
 
   if (use_lr_genes) {
     message('calculating ligand-receptor scores...')
-    sme <- calculate_gene_set_score(sme, gene_sets = ligands, weighted = TRUE, method = "arithmetic_mean")
+    sme <- calculate_gene_set_score(sme, gene_sets = ligands, weighted = TRUE, method = "geometric_mean")
     sme <- calculate_gene_set_specificity(sme, gene_sets = receptors, weighted = TRUE, method = "arithmetic_mean")
     sme <- calculate_lr_scores(sme, lr_pairs = lrpairs, method = "geometric_mean", weighted = TRUE)
     saveRDS(lr_scores(sme), file = file.path(output_dir, "LRscores.rds"))

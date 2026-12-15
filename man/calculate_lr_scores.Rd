@@ -41,7 +41,10 @@ calculate_lr_scores(
 
 \item{lr_pairs}{Data frame with columns 'ligand' and 'receptor'}
 
-\item{ligand_test}{Character; specifies the type of test for ligand overexpression. Options are "greater" or "two.sided"}
+\item{ligand_test}{Character; how the geometric mean treats negative ligand
+scores, i.e. ligands that are lower near the target. "greater" (default) sets
+the L-R score to 0; "two.sided" gives the L-R score a negative sign. Ignored by
+"arithmetic_mean".}
 
 \item{method}{Character; specifies the aggregation method for L-R scores. Options are "
 geometric_mean" or "arithmetic_mean"}
@@ -59,7 +62,13 @@ Calculate L-R pair scores using Fisher's method
 This function computes L-R pair scores by combining ligand and receptor
 overexpression scores using either geometric or arithmetic mean. It can also
 weight L-R pairs based on their presence in multiple pairs to reduce bias from
-promiscuous ligands or receptors.
+promiscuous ligands or receptors. When \code{weighted = TRUE}, pairs with a
+blank or \code{NA} \code{ligand.symbol} or \code{receptor.symbol} are left out
+of the weighting and score \code{NA}, with a warning.
+
+An L-R score of 0 means no evidence that the ligand is raised near the target
+cell type, not that the cell types do not interact. \code{NA} means the score
+could not be calculated.
 }
 \examples{
 set.seed(1)
